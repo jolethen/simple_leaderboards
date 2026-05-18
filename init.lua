@@ -21,7 +21,7 @@ local function get_player_stats(name)
     stats[name].playtime = stats[name].playtime or 0
     stats[name].blocks = stats[name].blocks or 0
     return stats[name]
-}
+end
 
 local function save_data()
     storage:set_string("stats", minetest.serialize(stats))
