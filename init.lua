@@ -9,6 +9,9 @@ local cached_leaderboards = {
     blocks = {}
 }
 
+-- Current active tab tracker per player (default to tab 1: PvP)
+local player_active_tab = {}
+
 -- Helper function to ensure zero null values
 local function get_player_stats(name)
     if not name or name == "" then return nil end
@@ -104,6 +107,7 @@ end)
 
 minetest.register_on_leaveplayer(function(player)
     local name = player:get_player_name()
+    player_active_tab[name] = nil
     if session_starts[name] then
         local p_stats = get_player_stats(name)
         local total_session = os.time() - session_starts[name]
@@ -154,54 +158,72 @@ end)
 -- ==================== USER INTERFACE ====================
 
 local function show_leaderboard_formspec(player_name)
-    local formspec = "size[11,9.5]" ..
-        "background[0,0;11,9.5;gui_formbg.png;true]" ..
-        "label[4.2,0.2;--- SERVER LEADERBOARDS ---]" ..
-        "label[0.2,0.7;Cache refreshes automatically once every 24 hours]" ..
-        
-        -- Column 1: PvP
-        "label[0.5,1.5;[ Top 10 PvP (K/D) ]]" ..
-        "label[0.5,2.0;#   Name         K/D   (K / D)]" ..
-        "textlist[0.5,2.4;3.2,6.5;pvp_lb;"
+    local current_tab = player_active_tab[player_name] or 1
     
-    for i, data in ipairs(cached_leaderboards.pvp) do
-        formspec = formspec .. string.format("%d. %s  -  %s (%d/%d),", i, data.name, tostring(data.kd), data.kills, data.deaths)
-    end
-    formspec = formspec:gsub(",$", "") .. ";0;true]"
+    -- Compact, standard responsive size (8 columns wide, 8.5 tall)
+    local formspec = "size[8,8.5]" ..
+        "background[0,0;8,8.5;gui_formbg.png;true]" ..
+        -- Mobile compatible top navigation bar (X, Y, name, choices, active_tab, transparent, draw_border)
+        "tabheader[0,0;lb_tabs;PvP Leaderboard,Playtime,Blocks Altered;" .. current_tab .. ";false;true]"
 
-    -- Column 2: Playtime
-    formspec = formspec .. 
-        "label[4.0,1.5;[ Top 10 Playtime ]]" ..
-        "label[4.0,2.0;#   Name         Total Time]" ..
-        "textlist[4.0,2.4;3.2,6.5;time_lb;"
-        
-    for i, data in ipairs(cached_leaderboards.playtime) do
-        formspec = formspec .. string.format("%d. %s  -  %s,", i, data.name, format_time(data.playtime))
-    end
-    formspec = formspec:gsub(",$", "") .. ";0;true]"
+    if current_tab == 1 then
+        -- PAGE 1: PvP
+        formspec = formspec ..
+            "label[0.5,0.6;[ Top 10 PvP Players ]]" ..
+            "label[0.5,1.1;#    Player Name                  K/D Rate    (Kills / Deaths)]" ..
+            "textlist[0.5,1.5;7,6;pvp_lb;"
+        for i, data in ipairs(cached_leaderboards.pvp) do
+            formspec = formspec .. string.format("%d.   %s   -   %s   (%d / %d),", i, data.name, tostring(data.kd), data.kills, data.deaths)
+        end
+        formspec = formspec:gsub(",$", "") .. ";0;true]"
 
-    -- Column 3: Total Blocks (Dug + Placed)
-    formspec = formspec .. 
-        "label[7.5,1.5;[ Top 10 Blocks Altered ]]" ..
-        "label[7.5,2.0;#   Name         Total Blocks]" ..
-        "textlist[7.5,2.4;3.2,6.5;blocks_lb;"
-        
-    for i, data in ipairs(cached_leaderboards.blocks) do
-        formspec = formspec .. string.format("%d. %s  -  %d,", i, data.name, data.blocks)
-    end
-    formspec = formspec:gsub(",$", "") .. ";0;true]"
-    
-    formspec = formspec .. "button_exit[4.5,9.0;2,0.5;close;Close]"
+    elseif current_tab == 2 then
+        -- PAGE 2: Playtime
+        formspec = formspec ..
+            "label[0.5,0.6;[ Top 10 Active Playtime ]]" ..
+            "label[0.5,1.1;#    Player Name                  Total Time Sessioned]" ..
+            "textlist[0.5,1.5;7,6;time_lb;"
+        for i, data in ipairs(cached_leaderboards.playtime) do
+            formspec = formspec .. string.format("%d.   %s   -   %s,", i, data.name, format_time(data.playtime))
+        end
+        formspec = formspec:gsub(",$", "") .. ";0;true]"
 
+    elseif current_tab == 3 then
+        -- PAGE 3: Blocks
+        formspec = formspec ..
+            "label[0.5,0.6;[ Top 10 Blocks Altered (Placed + Dug) ]]" ..
+            "label[0.5,1.1;#    Player Name                  Total Blocks Modified]" ..
+            "textlist[0.5,1.5;7,6;blocks_lb;"
+        for i, data in ipairs(cached_leaderboards.blocks) do
+            formspec = formspec .. string.format("%d.   %s   -   %d,", i, data.name, data.blocks)
+        end
+        formspec = formspec:gsub(",$", "") .. ";0;true]"
+    end
+
+    formspec = formspec .. "button_exit[3.0,7.7;2,0.5;close;Close]"
     minetest.show_formspec(player_name, "simple_leaderboards:board", formspec)
 end
+
+-- Formspec Event Handler to process tab switches
+minetest.register_on_player_receive_fields(function(player, formname, fields)
+    if formname ~= "simple_leaderboards:board" then return false end
+    
+    if fields.lb_tabs then
+        local tab_index = tonumber(fields.lb_tabs)
+        local name = player:get_player_name()
+        player_active_tab[name] = tab_index
+        show_leaderboard_formspec(name) -- Redraw menu seamlessly with the chosen page
+        return true
+    end
+end)
 
 -- Chat command for players to access the menu
 minetest.register_chatcommand("leaderboard", {
     aliases = {"lb", "top"},
-    description = "Displays the server leaderboards (PvP, Playtime, and Blocks Built/Dug).",
+    description = "Displays the server leaderboards category menu.",
     privs = {},
     func = function(name)
+        player_active_tab[name] = 1 -- Default to page 1 on fresh command open
         show_leaderboard_formspec(name)
         return true
     end,
