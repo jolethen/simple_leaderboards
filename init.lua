@@ -86,11 +86,11 @@ local function refresh_leaderboards()
     end
 end
 
--- Scheduled 24-Hour Loop (86400 seconds)
+-- Scheduled 24-Hour Loop (86400 seconds), changed to 1hr
 local function daily_refresh_loop()
     refresh_leaderboards()
-    minetest.log("action", "[Leaderboards] 24-hour cache refreshed successfully.")
-    minetest.after(86400, daily_refresh_loop)
+    minetest.log("action", "[Leaderboards] 1hr have passed by and the leaderboards have bern updated successfully!")
+    minetest.after(3595, daily_refresh_loop)
 end
 
 -- Initialize Loop and trigger setup cache on start
