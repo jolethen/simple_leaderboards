@@ -2,7 +2,7 @@ local storage = minetest.get_mod_storage()
 local stats = minetest.deserialize(storage:get_string("stats")) or {}
 local session_starts = {}
 
--- Cached top 10 lists to prevent real-time sorting lag
+-- Cached top 10 lists updated on-demand
 local cached_leaderboards = {
     pvp = {},
     playtime = {},
@@ -37,7 +37,7 @@ local function format_time(seconds)
     return string.format("%dh %dm", hours, minutes)
 end
 
--- Core Leaderboard Processing Logic
+-- Core Leaderboard Processing Logic (Now triggered exclusively on-demand)
 local function refresh_leaderboards()
     local now = os.time()
     
@@ -85,16 +85,6 @@ local function refresh_leaderboards()
         if blocks_arr[i] then table.insert(cached_leaderboards.blocks, blocks_arr[i]) end
     end
 end
-
--- Scheduled 24-Hour Loop (86400 seconds), changed to 1hr
-local function daily_refresh_loop()
-    refresh_leaderboards()
-    minetest.log("action", "[Leaderboards] 1hr have passed by and the leaderboards have bern updated successfully!")
-    minetest.after(3595, daily_refresh_loop)
-end
-
--- Initialize Loop and trigger setup cache on start
-minetest.after(5, daily_refresh_loop)
 
 -- ==================== EVENT TRACKING ====================
 
@@ -160,10 +150,14 @@ end)
 local function show_leaderboard_formspec(player_name)
     local current_tab = player_active_tab[player_name] or 1
     
+    -- Custom background filename found inside your mod's /textures/ folder
+    local bg_texture = "leaderboard_bg.png"
+
     -- Compact, standard responsive size (8 columns wide, 8.5 tall)
     local formspec = "size[8,8.5]" ..
-        "background[0,0;8,8.5;gui_formbg.png;true]" ..
-        -- Mobile compatible top navigation bar (X, Y, name, choices, active_tab, transparent, draw_border)
+        -- Sets custom texture asset background layout
+        "background[0,0;8,8.5;" .. bg_texture .. ";true]" ..
+        -- Mobile compatible top navigation bar
         "tabheader[0,0;lb_tabs;PvP Leaderboard,Playtime,Blocks Altered;" .. current_tab .. ";false;true]"
 
     if current_tab == 1 then
@@ -211,8 +205,12 @@ minetest.register_on_player_receive_fields(function(player, formname, fields)
     if fields.lb_tabs then
         local tab_index = tonumber(fields.lb_tabs)
         local name = player:get_player_name()
+        
+        -- Refresh statistics on tab switch to capture real-time values
+        refresh_leaderboards()
+        
         player_active_tab[name] = tab_index
-        show_leaderboard_formspec(name) -- Redraw menu seamlessly with the chosen page
+        show_leaderboard_formspec(name) 
         return true
     end
 end)
@@ -223,6 +221,9 @@ minetest.register_chatcommand("leaderboard", {
     description = "Displays the server leaderboards category menu.",
     privs = {},
     func = function(name)
+        -- Update arrays right when they demand to look at it
+        refresh_leaderboards()
+        
         player_active_tab[name] = 1 -- Default to page 1 on fresh command open
         show_leaderboard_formspec(name)
         return true
